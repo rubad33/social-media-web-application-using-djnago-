@@ -1,0 +1,63 @@
+# views.py
+from django.shortcuts import render, redirect, get_object_or_404
+from django.contrib.auth.decorators import login_required
+from django.http import JsonResponse, HttpResponseBadRequest
+from .forms import PostCreateForm, CommentForm
+from .models import Post
+
+@login_required
+def post_create(request):
+    if request.method == 'POST':
+        form = PostCreateForm(request.POST, request.FILES)
+        if form.is_valid():
+            post = form.save(commit=False)
+            post.user = request.user
+            post.save()
+            return redirect('feed')  # PRG
+    else:
+        form = PostCreateForm()  # empty on GET
+    return render(request, 'posts/create.html', {'form': form})
+
+
+@login_required
+def feed(request):
+    posts = Post.objects.all().order_by('-id')  # latest posts first
+    comment_form = CommentForm()
+
+    if request.method == 'POST':
+        post_id = request.POST.get('post_id')
+        post = get_object_or_404(Post, id=post_id)
+        comment_form = CommentForm(request.POST)
+        if comment_form.is_valid():
+            new_comment = comment_form.save(commit=False)
+            new_comment.user = request.user  # assign logged-in user
+            new_comment.post = post
+            new_comment.save()
+            return redirect('feed')  # PRG to avoid resubmission
+
+    logged_user = request.user
+    context = {
+        'posts': posts,
+        'logged_user': logged_user,
+        'comment_form': comment_form,
+    }
+    return render(request, 'posts/feed.html', context)
+
+@login_required
+def like_post(request):
+    if request.method != 'POST':
+        return HttpResponseBadRequest('POST required')
+    post_id = request.POST.get('post_id')
+    if not post_id:
+        return HttpResponseBadRequest('post_id required') 
+
+    post = get_object_or_404(Post, id=post_id)
+
+    liked = False
+    if post.liked_by.filter(id=request.user.id).exists():
+        post.liked_by.remove(request.user)
+    else:
+        post.liked_by.add(request.user)
+        liked = True
+
+    return JsonResponse({'liked': liked, 'likes': post.liked_by.count()})
